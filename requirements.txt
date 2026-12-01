@@ -1,0 +1,6 @@
+streamlit
+openpyxl
+rapidfuzz
+jellyfish
+numpy
+scikit-learn
