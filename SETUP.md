@@ -7,7 +7,7 @@
 3. In VS Code, open **Extensions** (left bar) and install **Python** (by Microsoft).
 
 ## 2. Open the project
-1. VS Code: **File > Open Folder**, then choose the `frontend` folder.
+1. VS Code: **File > Open Folder**, then choose the `Project` folder.
 2. Open the terminal: **Terminal > New Terminal**.
 
 ## 3. Set up (one time)
