@@ -1,23 +1,28 @@
-# How to run "Contact Match & Activity Check"
+# Setup: Contact Match & Activity Check
 
-## 1. Install (one time)
-1. **Python 3.10 or newer**: download from https://www.python.org/downloads/ and install.
-   On Windows, tick **"Add Python to PATH"** on the first screen.
-2. **Visual Studio Code**: download from https://code.visualstudio.com/ and install.
-3. In VS Code, open **Extensions** (left bar) and install **Python** (by Microsoft).
+## 1. Install VS Code
+Download from https://code.visualstudio.com/ and install. Open it, go to **Extensions** and install **Python**.
 
-## 2. Open the project
-1. VS Code: **File > Open Folder**, then choose the `Project` folder.
-2. Open the terminal: **Terminal > New Terminal**.
+## 2. Install Python
+Download Python 3.10 or newer from https://www.python.org/downloads/ and install.
+On Windows, tick **Add Python to PATH**.
 
-## 3. Set up (one time)
-Run these in the terminal.
+## 3. Get the project
+Download the code from https://github.com/Neharor/contact-match-activity-check (**Code > Download ZIP**, then unzip), or run:
+```
+git clone https://github.com/Neharor/contact-match-activity-check.git
+```
+In VS Code, choose **File > Open Folder** and select the project folder.
 
-Mac / Linux:
+## 4. Run the project
+Open **Terminal > New Terminal** in VS Code and run:
+
+Mac:
 ```
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
+streamlit run app.py
 ```
 
 Windows:
@@ -25,24 +30,17 @@ Windows:
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
-```
-
-## 4. Run
-```
 streamlit run app.py
 ```
-The app opens in your browser at http://localhost:8501. To stop it, press `Ctrl + C` in the terminal.
 
-Next time, only activate the venv (the `source` or `activate` line) and run step 4.
+The app opens in your browser at http://localhost:8501. Press `Ctrl + C` in the terminal to stop it.
+
+Next time, activate the venv and run only `streamlit run app.py`.
 
 ## 5. Use it
-1. **Step 1**: pick the sample file or upload yours, select columns, write the rules in plain words, click **Save the rules**, then **Run**.
-2. Click **Next** to go through Steps 2 to 6.
-
-## 6. One-time rules sheet (optional)
-The rules sheet is stored in a synced Google Drive or OneDrive folder (`Contact Matching Rules`). Install Google Drive for desktop or OneDrive and sign in, so the sheet can sync.
+Start at **Step 1**, pick the sample file, select columns, write the rules in plain words, click **Save the rules**, then **Run**. Click **Next** to move through Steps 2 to 6.
 
 ## Troubleshooting
-- `streamlit: command not found`: the venv is not active. Run the `activate` line again.
+- `streamlit: command not found`: activate the venv again.
 - `No module named ...`: run `pip install -r requirements.txt` again.
-- Port busy: run `streamlit run app.py --server.port 8502`.
+- Port busy: `streamlit run app.py --server.port 8502`.
