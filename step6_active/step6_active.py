@@ -1,5 +1,6 @@
 """Step 6: Active state. Three tests and one gate give each person one of four states, with the reasons. The SME picks the columns and writes what each one tells."""
 from datetime import date
+import altair as alt
 import streamlit as st
 import active, engine, dpf, rulesfile, sheet_ui, viewer, charts, refresh
 
@@ -64,6 +65,8 @@ m = st.columns(4)
 for k, s_ in enumerate(active.STATES): m[k].metric(s_, f"{cnt[s_]:,}", f"{100 * cnt[s_] / T:.0f}% of {T:,} people", delta_color="off")
 _, mid, _ = st.columns([1, 2, 1])                                    # one pie chart, in the middle
 mid.altair_chart(charts.state_pie(cnt), width="stretch")
+a, la, un, ls = (cnt[x] for x in active.STATES)                      # a funnel of the same people: all, then the ones that are not stale, then the engaged, then the active
+st.altair_chart(charts.funnel_chart([("All people", len(people)), ("Not Likely Stale", a + la + un), ("Active or Likely Active", a + la), ("Active", a)]).properties(title=alt.TitleParams("From all people to the active ones (funnel)", anchor="start", fontSize=13, fontWeight="normal", offset=14)), width="stretch")
 
 first = {p: v[2][0] for p, v in people.items()}; pcols = cols[:5]
 prows = [dict(person_id=p, records=len(v[2]), state=v[0], why=v[1], **{c: rows[first[p]][c] for c in pcols}) for p, v in people.items()]

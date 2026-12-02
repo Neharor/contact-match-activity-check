@@ -234,11 +234,17 @@ def saved_link():
 import glob, pathlib
 SYNC_NAME = "Contact Matching Rules"
 def sync_dir():
-    """A cloud folder that is synced on this computer (OneDrive or Google Drive), or None."""
-    for pat in ("~/Library/CloudStorage/OneDrive*", "~/OneDrive*", "~/Library/CloudStorage/GoogleDrive-*/My Drive", "~/Google Drive*/My Drive", "~/Google Drive"):
+    """The folder that holds the rules workbook: a cloud folder that is synced on this computer (OneDrive or Google Drive), else the Documents folder, so the app also works on a computer with no cloud folder (a Windows laptop, for example).
+    The environment variable RULES_DIR picks the folder yourself."""
+    env = os.environ.get("RULES_DIR")
+    if env and os.path.isdir(os.path.expanduser(env)): return pathlib.Path(os.path.expanduser(env))
+    pats = ["~/Library/CloudStorage/OneDrive*", "~/OneDrive*", "~/Library/CloudStorage/GoogleDrive-*/My Drive", "~/Google Drive*/My Drive", "~/Google Drive"]
+    pats += [f"{d}:/My Drive" for d in "GHDEFIJK"]                                   # Google Drive for desktop on Windows is a drive letter
+    for pat in pats:
         for p in sorted(glob.glob(os.path.expanduser(pat))):
             if os.path.isdir(p): return pathlib.Path(p)
-    return None
+    docs = pathlib.Path.home() / "Documents"
+    return docs if docs.is_dir() else pathlib.Path.home()
 def sync_file():
     d = sync_dir(); return d / SYNC_NAME / "matching_rules.xlsx" if d else None
 def create_in_sync(cols, rows, chosen):

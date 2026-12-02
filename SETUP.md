@@ -56,3 +56,5 @@ Start at **Step 1**, pick the sample file, select columns, write the rules in pl
 - `streamlit: command not found`: activate the venv again.
 - `No module named ...`: run `pip install -r requirements.txt` again.
 - Port busy: `streamlit run app.py --server.port 8502`.
+- Pages open but show nothing or an error (Windows): update Streamlit with `pip install -U -r requirements.txt` and use Python 3.10 or newer. Read the red text in the terminal, it names the problem.
+- Where the rules sheet lives: in your OneDrive or Google Drive folder if there is one, else in your Documents folder (`Contact Matching Rules`). To pick another folder, set `RULES_DIR` before running (Windows: `set RULES_DIR=C:\path\to\folder`).
