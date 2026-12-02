@@ -106,11 +106,19 @@ def interpret_keywords(items):
         elif re.search(r"first name|last name|full name|surname|\bname\b", t): act = "Match: name (first, last or full name)"
         elif re.search(r"same|equal|match|exact|identical|duplicate|unique", t): act = "Match: same value"
         g = re.search(r"group\s+([a-z0-9])\b", t)
-        out.append(dict(it, action=act, group=g.group(1).upper() if g else None,
+        both = re.search(r"together|\bboth\b|all of (these|them)|all (these|of them) |along with|as well as|and also|must all|at the same time|\band\b.*\bsame\b", t) if not g else None
+        out.append(dict(it, action=act, group=g.group(1).upper() if g else ("AND" if both and act and act.startswith("Match") else None),
                         values=_values(it["instruction"]) if act in ("Active: email bounced flag", "Active: status", "Active: job title") else [], how="keywords"))
     return out
 
-def build(interp, settings_rows, cols, errors=None):
+COMBINE = ["Any one of the rules (OR)", "All the rules together (AND)"]
+def det_combine(dr, combine):
+    """Step 2 rules {email, phone, exact} -> with 'All the rules together' every rule's column must agree at once (one group)."""
+    if not dr or combine != COMBINE[1]: return dr
+    cs = list(dr["email"]) + list(dr["phone"]) + [c for g in dr["exact"] for c in g]
+    return dict(email=[], phone=[], exact=[tuple(dict.fromkeys(cs))]) if cs else dr
+
+def build(interp, settings_rows, cols, errors=None, combine=None):
     """interp: [{column, action, group, values, instruction}] -> dict(roles, custom, namew, settings, active, errors)"""
     errors = list(errors or [])
     roles, namew, groups, act = {"email": [], "phone": [], "name": []}, [], {}, {}
@@ -118,12 +126,16 @@ def build(interp, settings_rows, cols, errors=None):
         col, what = it["column"], it.get("action")
         if what is None: errors.append(f"{col}: could not tell what to do from \"{it['instruction']}\". Please write it more clearly."); continue
         kind = ACTIONS.get(what)
-        if kind in ("email", "phone", "name"): roles[kind].append(col)
+        if it.get("group") and what.startswith("Match") and kind in ("email", "phone", "name"): groups.setdefault(it["group"], []).append((col, it["instruction"]))    # "group A" or words like "together": all these columns must agree (AND)
+        elif kind in ("email", "phone", "name"): roles[kind].append(col)
         elif kind == "exact": groups.setdefault(it.get("group") or "~" + col, []).append((col, it["instruction"]))
         elif kind == "namew": namew.append((col, it["instruction"]))
         elif kind:
             if kind in act: errors.append(f"{col}: more than one column chosen for '{what}'; the last one is used")
             act[kind] = (col, [v for v in it.get("values", []) if v])
+    if combine == COMBINE[1]:                                       # the SME chose AND: every matching column must agree at once
+        allc = [(c, "All the rules together") for k in ("email", "phone", "name") for c in roles[k]] + [x for g in groups.values() for x in g]
+        if allc: roles = {"email": [], "phone": [], "name": []}; groups = {"ALL": list(dict(((c, t), 1) for c, t in allc))}
     custom = [(tuple(c for c, _ in g), g[0][1], True) for g in groups.values()]
     if namew and not roles["name"]: errors.append("'same value, with a similar name' needs a column used as the person's name"); namew = []
     def num(k, d):
@@ -150,6 +162,27 @@ def prob_rows():
     """Step 3 thresholds and weights as rows for the online table on the Probabilistic page."""
     return [("merge_probability", "0.85", "Link two records when their match probability is at or above this (0 to 1)"),
             ("review_probability", "0.03", "From this up to the merge probability, the pair goes to the steward review list")] + [(k, "", PROB_HELP[k]) for k in PROB]
+
+def fuzzy_rows():
+    """Step 4 settings the SME can change: [(setting, default, meaning)]."""
+    return [("fuzzy_name_similarity", "0.85", "Names count as similar when the TF-IDF similarity is at or above this (0 to 1). Lower = more matches and more mistakes"),
+            ("fuzzy_second_field_required", "Y", "Y = two similar names link only if a second field (email, phone, company domain) also agrees. N = a similar name alone links (risky)")]
+def fuzzy_sheet_rows():
+    """The Step 4 settings for the page: from the workbook's 'probabilistic' sheet when it has them, else the defaults."""
+    base = {k: v for k, v, _ in fuzzy_rows()}; f = sync_file()
+    if f is not None and f.exists():
+        wb = load_workbook(f, data_only=True)
+        if "probabilistic" in wb.sheetnames:
+            for r in wb["probabilistic"].iter_rows(min_row=2, values_only=True):
+                if r and r[0] in base and r[1] not in (None, ""): base[r[0]] = str(r[1])
+    return [(k, base[k], m) for k, _, m in fuzzy_rows()]
+def fuzzy_from_rows(vals):
+    """{setting: text} -> (dict for the Funnel, errors)"""
+    cfg, err = {}, []
+    try: cfg["tfidf"] = min(max(float(vals.get("fuzzy_name_similarity", .85)), 0.0), 1.0)
+    except (TypeError, ValueError): err.append("fuzzy_name_similarity must be a number between 0 and 1")
+    cfg["second"] = str(vals.get("fuzzy_second_field_required", "Y")).strip().upper() != "N"
+    return cfg, err
 
 def prob_from_rows(rows):
     """rows: {setting: text} -> (prob dict for Funnel, errors)"""
@@ -287,36 +320,38 @@ def write_setting(key, value):
 
 # ---------- Step 2: the SME's own sheet of exact-match rules ('deterministic' sheet in the same workbook) ----------
 DET_SHEET = "deterministic"
-def _det_ws(wb, create=False):
-    if DET_SHEET in wb.sheetnames: return wb[DET_SHEET]
+PROB_COLS_SHEET, FUZZY_COLS_SHEET = "probabilistic_columns", "fuzzy_columns"
+def _det_ws(wb, create=False, sheet=None):
+    sheet = sheet or DET_SHEET
+    if sheet in wb.sheetnames: return wb[sheet]
     if not create: return None
-    ws = wb.create_sheet(DET_SHEET, 1); ws.append(["column", "rule"])
+    ws = wb.create_sheet(sheet, 1); ws.append(["column", "rule"])
     for cell in ws[1]: cell.font = Font(bold=True)
     ws.column_dimensions["A"].width = 30; ws.column_dimensions["B"].width = 90; ws.freeze_panes = "A2"; _style_rule_cells(ws)
     return ws
-def det_sync(cols, rows, chosen):
+def det_sync(cols, rows, chosen, sheet=None):
     """Put the selected columns in the 'deterministic' sheet (creating the workbook and the sheet when needed). The SME's text is never changed. Returns how many were added."""
     f = sync_file()
     if f is None: return 0
     if not f.exists(): create_in_sync(cols, rows, [])
-    wb = load_workbook(f); ws = _det_ws(wb, True); have = {str(r[0].value).strip().lower() for r in ws.iter_rows(min_row=2) if r[0].value}
+    wb = load_workbook(f); ws = _det_ws(wb, True, sheet); have = {str(r[0].value).strip().lower() for r in ws.iter_rows(min_row=2) if r[0].value}
     add = [c for c in chosen if c.lower() not in have]
     for c in add: _add_row(ws, c)
     styled = _style_rule_cells(ws)
-    if add or styled or DET_SHEET not in load_workbook(f).sheetnames: wb.save(f)
+    if add or styled or (sheet or DET_SHEET) not in load_workbook(f).sheetnames: wb.save(f)
     return len(add)
-def det_preview(chosen):
+def det_preview(chosen, sheet=None):
     f = sync_file()
     if f is None or not f.exists(): return []
-    ws = _det_ws(load_workbook(f, data_only=True))
+    ws = _det_ws(load_workbook(f, data_only=True), False, sheet)
     if ws is None: return []
     keep = {c.lower() for c in chosen}
     return [(str(r[0] or ""), str(r[1] or "")) for r in ws.iter_rows(min_row=2, values_only=True) if r and r[0] and str(r[0]).strip().lower() in keep]
-def det_write(changes, drop=()):
+def det_write(changes, drop=(), sheet=None):
     """changes: {column: rule text}; drop: columns whose rows are deleted."""
     f = sync_file()
     if f is None or not f.exists(): return
-    wb = load_workbook(f); ws = _det_ws(wb)
+    wb = load_workbook(f); ws = _det_ws(wb, False, sheet)
     if ws is None: return
     low = {k.lower(): v for k, v in changes.items()}; gone = {d.lower() for d in drop}
     for row in reversed(list(ws.iter_rows(min_row=2))):
@@ -331,7 +366,8 @@ def det_rules(chosen):
     warn, email, phone, groups = [], [], [], {}
     for it in interpret_keywords(items):
         a = it.get("action")
-        if a == "Match: same email": email.append(it["column"])
+        if it.get("group") and a and a.startswith("Match"): groups.setdefault(it["group"], []).append(it["column"])       # "group A" or words like "together": all these columns must agree
+        elif a == "Match: same email": email.append(it["column"])
         elif a == "Match: same phone number": phone.append(it["column"])
         elif a == "Match: same value": groups.setdefault(it.get("group") or "~" + it["column"], []).append(it["column"])
         else: warn.append(f"Could not read the rule for '{it['column']}' as an exact match: \"{it['instruction']}\". Write for example: match when it is the same.")
@@ -374,3 +410,28 @@ def online_url():
     if "GoogleDrive" in str(f): return "https://drive.google.com/drive/search?q=" + SYNC_NAME.replace(" ", "%20") + "%20matching_rules"
     return "https://www.office.com/launch/excel"
 
+
+
+# ---------- Steps 3 and 4: columns the SME adds, with a sentence next to each (same way as Step 1) ----------
+def parse_weight(text):
+    """'strong' / 'weak' / '6' / '6 when the same, -3 when different' -> (weight when they agree, weight when they differ) or None."""
+    t = text.lower(); words = {"strong": 8, "medium": 4, "weak": 1}
+    nums = [float(x) for x in re.findall(r"-?\d+(?:\.\d+)?", t)]
+    w = next((v for k, v in words.items() if k in t), None)
+    if len(nums) >= 2: return (round(nums[0] * 10, 1), round(nums[1] * 10, 1)) if max(abs(nums[0]), abs(nums[1])) <= 1 else (nums[0], nums[1])      # two numbers from 0 to 1 are strengths too
+    if nums and 0 <= nums[0] <= 1: return round(nums[0] * 10, 1), round(-nums[0] * 5, 1) + 0.0                 # a strength from 0 to 1: +1 is the strongest (10 bits), and half as much against when they differ
+    if nums: return nums[0], round(-nums[0] / 2, 1)
+    if w is not None: return float(w), round(-w / 2, 1)
+    return None
+def prob_col_weights(chosen):
+    """{column: (agree weight, differ weight)}, warnings - read from the 'probabilistic_columns' sheet."""
+    out, warn = {}, []
+    for c, t in det_preview(chosen, PROB_COLS_SHEET):
+        if not t.strip(): continue
+        w = parse_weight(t)
+        if w is None: warn.append(f"Could not read the weight for '{c}': \"{t}\". Write a number from 0 to 1 (for example +0.8), or strong, medium, weak.")
+        else: out[c] = w
+    return out, warn
+def fuzzy_columns(chosen):
+    """Columns that count as a second field when they agree, from the 'fuzzy_columns' sheet (a row that says 'not used' is left out)."""
+    return [c for c, t in det_preview(chosen, FUZZY_COLS_SHEET) if not re.search(r"not used|ignore|skip|do not|don.t", t.lower())]       # an empty box counts: a selected column is a second field unless the SME writes 'not used'

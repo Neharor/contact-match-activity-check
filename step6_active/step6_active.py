@@ -5,6 +5,8 @@ import streamlit as st
 import active, engine, dpf, rulesfile, viewer
 
 st.header("Step 6: Active State")
+import refresh
+refresh.button(6)
 st.write("Every person gets one of four states, each with its reasons: **Active**, **Likely Active**, **Unknown** or **Likely Stale**. "
          "A person is all the records matched together. You choose how each test is measured; nothing is chosen for you.")
 s1, f = st.session_state.get("step1"), st.session_state.get("funnel")
@@ -40,11 +42,10 @@ if "active" in st.session_state:
     prows = [dict(person_id=p, records=len(v[2]), state=v[0], why=v[1], **{c: rows[first[p]][c] for c in pcols}) for p, v in people.items()]
     hdr = ["person_id", "records", "state", "why"] + pcols
     summary = [("People", T)] + [(s, cnt[s]) for s in active.STATES] + [("Counted up to", str(used_as_of)), ("Tests", str({k: v for k, v in used.items() if v}))]
-    people_x = dpf.to_xlsx(hdr, prows, list(range(len(prows))), [], summary)
+    people_x = lambda: dpf.to_xlsx(hdr, prows, list(range(len(prows))), [], summary)          # built only when a Download button is clicked
     ex = [("person_id", lambda i: person_of[i]), ("state", lambda i: people[person_of[i]][0]), ("why", lambda i: people[person_of[i]][1])]
-    rec_x = dpf.to_xlsx(cols, rows, list(range(N)), ex, summary)
+    rec_x = lambda: dpf.to_xlsx(cols, rows, list(range(N)), ex, summary)
     engine.save_view("step6_people", hdr, prows, list(range(len(prows)))); engine.save_view("step6_records", cols, rows, list(range(N)), ex)
-    engine.save_output(6, "people_with_state.xlsx", people_x); engine.save_output(6, "records_with_state.xlsx", rec_x)
     v = st.columns(2); viewer.view_button("View people", "step6_people", v[0]); viewer.view_button("View records", "step6_records", v[1])
     d = st.columns(2)
     d[0].download_button("Download people with their state", people_x, "people_with_state.xlsx", width="stretch")

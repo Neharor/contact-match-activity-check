@@ -15,6 +15,7 @@ NICK = {"bob":"robert","rob":"robert","bobby":"robert","robbie":"robert","bill":
         "maggie":"margaret","meg":"margaret","debby":"deborah","deb":"deborah","hank":"henry","harry":"henry","jack":"john","larry":"lawrence","ken":"kenneth"}
 FREE = {"gmail.com","yahoo.com","hotmail.com","outlook.com","aol.com","icloud.com","live.com","msn.com","proton.me","protonmail.com"}
 MERGE_P, REVIEW_P = 0.85, 0.03          # match probability: link at or above 0.85, send to a person between 0.03 and 0.85
+M_MAX = 0.999                           # the largest value m can take (it is a probability, so it must stay below 1)
 RECALL = 0.8                            # share of true matching pairs that the deterministic rules find (an assumption, see logic_prob)
 
 def canon(nn): return " ".join(sorted(NICK.get(t, t) for t in nn.split()))
@@ -94,13 +95,13 @@ class Funnel:
     def find(self, a):
         while self.parent[a] != a: self.parent[a] = self.parent[self.parent[a]]; a = self.parent[a]
         return a
-    def union(self, a, b, why, jw=.92):
+    def union(self, a, b, why, jw=.92, alike=None):
         ra, rb = self.find(a), self.find(b)
         if ra != rb:
             if self.gsize[ra] + self.gsize[rb] > self.cap:             # chains of links must not build one huge group: send to review instead
                 self.review.append((a, b, 0.0, f"linking would make a group of more than {self.cap} records ({why})")); return
             na, nb = self.gnames[ra], self.gnames[rb]
-            if any(not cn_compatible(p, q, jw) for p in na for q in nb):      # a nameless record must not bridge two different people
+            if any(not (cn_compatible(p, q, jw) or (alike is not None and alike(p, q))) for p in na for q in nb):      # a nameless record must not bridge two different people
                 self.review.append((a, b, 0.0, f"linking would put different names in one group ({why})")); return
             lo, hi = min(ra, rb), max(ra, rb); self.parent[hi] = lo; self.gsize[lo] += self.gsize[hi]; self.gnames[lo] = na | nb
         for i in (a, b): self.why.setdefault(i, why)
@@ -242,7 +243,11 @@ class Funnel:
         for j, f in enumerate(fields):                           # the SME's weights replace what was learned: weight = log2(m / u), so m = u * 2^weight
             kind = "custom" if f.startswith(("custom", "with")) else f
             for l in range(nlev[j]):
-                if (kind, l) in ov: m[j][l] = u[j][l] * 2 ** ov[(kind, l)]; src[(f, l)] = "SME"
+                if (kind, l) in ov: m[j][l] = min(u[j][l] * 2 ** ov[(kind, l)], M_MAX); src[(f, l)] = "SME"                   # m is a probability: never above 1
+            cw = getattr(self, "colw", {}).get(f)
+            if cw and nlev[j] == 2:                                   # a weight the SME wrote for this very column: it sets how likely AGREEING is among true matches
+                m[j][0] = min(u[j][0] * 2 ** cw[0], M_MAX); m[j][1] = 1 - m[j][0]                    # the two levels must add up to 1, so 'differ' follows from 'agree'
+                src[(f, 0)] = src[(f, 1)] = "SME"
         p = posterior(m, 1 / (1 + 2 ** -prior))                              # final scores use the prior for random records, not the EM one
         self.model = dict(fields=fields, m=[x.tolist() for x in m], u=[x.tolist() for x in u], lam=lam, prior=prior, pairs=len(pairs), iterations=it,
                           det_pairs=getattr(self, "det_pairs", 0), n=len(ids), cnt_cn=cnt_cn, lam_blocked=lam_b, em_pairs=(nA, nB), fell_back=fell_back, sme=src)
@@ -272,12 +277,21 @@ class Funnel:
             total += w
         return rows, mo["prior"], total, 1 / (1 + 2 ** -total)
 
+    def add_fields(self, cols, weights=None):
+        """Extra columns the SME chose in Step 3 or 4: each one becomes a field that agrees or differs (weights = {column: (agree, differ)} in bits)."""
+        have = {cs[0] for cs in self.custom if len(cs) == 1}
+        for c in cols:
+            if c in have: continue
+            for i in self.ids: self.recs[i]["ck"].append(engine.ckey(self.rows[i], (c,)))
+            self.custom.append((c,)); k = len(self.custom) - 1
+            if weights and c in weights: self.__dict__.setdefault("colw", {})[f"custom{k}"] = dict(enumerate(weights[c]))
+
     def _fuzzy_why(self, x, y, a_id=None, b_id=None):             # which similarity test the two names pass, or None (the nickname table is already applied in "cn")
         why = _text_why(x["cn"], y["cn"], x["sx"], y["sx"])         # cached: the same two names are compared many times
         if why: return why
         if a_id is not None and getattr(self, "_tf", None) is not None:
             cs = float(self._tf[self._tfpos[a_id]].multiply(self._tf[self._tfpos[b_id]]).sum())
-            if cs >= .85: return f"TF-IDF cosine {cs:.2f}"
+            if cs >= getattr(self, "fz", {}).get("tfidf", .85): return f"TF-IDF cosine {cs:.2f}"
         return None
 
     def fuzzy(self):
@@ -294,6 +308,16 @@ class Funnel:
         block = collections.defaultdict(list)
         for i in ids:
             for k in set(keys(recs[i])): block[k].append(i)
+        need_second = getattr(self, "fz", {}).get("second", True)
+        def second(x, y):                                                      # the cheap test first: does a field other than the name agree?
+            out = []
+            if x["emails"] & y["emails"]: out.append("email")
+            if x["phones"] & y["phones"]: out.append("phone")
+            out += [f"custom{k}" for k, (p, q) in enumerate(zip(x["ck"], y["ck"])) if p and q and p == q]
+            out += [f"with{k}" for k, (p, q) in enumerate(zip(x["wk"], y["wk"])) if p and q and p == q]
+            if ({e.split("@")[1] for e in x["emails"]} - common) & ({e.split("@")[1] for e in y["emails"]} - common): out.append("company domain")
+            return out
+        tested = set(); cnt = collections.Counter()                          # every pair is looked at once, not once from each side; cnt tells the page what happened
         for a in todo:
             x = recs[a]
             if not x["cn"]: continue
@@ -302,13 +326,24 @@ class Funnel:
                 if len(block[k]) > cap: continue
                 for b in block[k]:
                     if b in seen: continue
-                    seen.add(b); y = recs[b]; why = self._fuzzy_why(x, y, a, b)
-                    if not why: continue
-                    other = [("phone" if f == "phone" else "email" if f == "email" else f) for f, l in levels(x, y).items() if f != "name" and l == 0]
-                    if ({e.split("@")[1] for e in x["emails"]} - common) & ({e.split("@")[1] for e in y["emails"]} - common): other.append("company domain")
-                    if other: self.union(a, b, f"similar name ({why}) + {', '.join(other)}"); found = True; break
-                    self.review.append((a, b, 0.0, f"similar name ({why}) but no second field agrees"))
+                    seen.add(b); y = recs[b]
+                    pk = (a, b) if a < b else (b, a)
+                    if pk in tested: continue
+                    tested.add(pk); cnt["pairs checked"] += 1
+                    other = second(x, y)
+                    if other: cnt["with a second field that agrees"] += 1
+                    if other or not need_second:                              # an agreeing second field: now run the (slower) name tests
+                        why = self._fuzzy_why(x, y, a, b)
+                        if why:
+                            cnt["similar name and second field"] += 1
+                            self.union(a, b, f"similar name ({why})" + (f" + {', '.join(other)}" if other else " (no second field required)"), jw=.80, alike=lambda p, q: bool(_text_why(p, q, "", "")))       # the group check must not be stricter than the name tests that just passed
+                            if self.find(a) == self.find(b): found = True; break
+                            cnt["blocked by the group rules"] += 1
+                    elif fuzz.ratio(x["cn"], y["cn"]) >= 80:                  # no second field: only names that already look alike can reach the review list
+                        why = self._fuzzy_why(x, y, a, b)
+                        if why: self.review.append((a, b, 0.0, f"similar name ({why}) but no second field agrees"))
                 if found: break
+        self.fstats = dict(cnt)
         sz = self.sizes(); new = [i for i in todo if sz[i] > 1]
         for i in new: self.stage_of[i] = stage
         self.done = 3; self.stats.append((stage, len(todo), len(new))); return self.stats[-1]

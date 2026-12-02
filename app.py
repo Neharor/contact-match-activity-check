@@ -27,6 +27,5 @@ pg = st.navigation([st.Page("step1_lossless/step1_lossless.py", title="Step 1: L
                     st.Page("step3_probabilistic/step3_probabilistic.py", title="Step 3: Probabilistic"),
                     st.Page("step4_fuzzy/step4_fuzzy.py", title="Step 4: Fuzzy"),
                     st.Page("step5_review/step5_review.py", title="Step 5: Steward Review"),
-                    st.Page("step6_active/step6_active.py", title="Step 6: Active State"),
-                    st.Page("rules_sheet.py", title="Rules sheet", url_path="rules")])
+                    st.Page("step6_active/step6_active.py", title="Step 6: Active State")])
 pg.run()

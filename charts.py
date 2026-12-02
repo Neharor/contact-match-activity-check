@@ -22,18 +22,28 @@ def pie_chart(kept, removed):
         tooltip=[alt.Tooltip("name:N", title="Group"), alt.Tooltip("records:Q", title="Records", format=",")])
     return ch.mark_arc(innerRadius=0, outerRadius=70, stroke="white", strokeWidth=2).properties(height=330, padding={"top": 14, "bottom": 10, "left": 10, "right": 10}, title=alt.TitleParams("How the records split (pie chart)", anchor="start", fontSize=13, fontWeight="normal", offset=14))
 
-def histogram_chart(res, n):
-    """A histogram of all records by how many rules could match them. Zero (orange) = removed, one or more (blue) = kept: the bars show the difference."""
-    cnt = collections.Counter(min(len(res[i]), 3) for i in range(n))
-    df = pd.DataFrame({"rules": [0, 1, 2, 3], "records": [cnt.get(k, 0) for k in range(4)]})
-    df["rules_label"] = ["0 (skipped)", "1", "2", "3 or more"]
-    df["group"] = ["Skipped", "Candidates", "Candidates", "Candidates"]
+def dot_chart(blue, orange, blue_name, orange_name):
+    """Two neat discs of dots, like a clustering picture: blue = the first group, orange = the second. The area of a disc is its share of the records. Nothing about the rules."""
+    import math
+    n = blue + orange
+    if n == 0: return None
+    dots = 600
+    nb = round(dots * blue / n); nb = min(max(nb, 1 if blue else 0), dots - (1 if orange else 0)); no = dots - nb
+    c = 0.0105                                                                  # spacing of the dots: the same in both discs, so the area shows the share
+    gold = math.pi * (3 - math.sqrt(5))                                         # golden angle: dots pack evenly in a disc
+    cb, co = (0.27, 0.5), (0.76, 0.5)
+    pts = [(cb[0] + c * math.sqrt(k) * math.cos(k * gold), cb[1] + c * math.sqrt(k) * math.sin(k * gold), blue_name) for k in range(nb)] + \
+          [(co[0] + c * math.sqrt(k) * math.cos(k * gold), co[1] + c * math.sqrt(k) * math.sin(k * gold), orange_name) for k in range(no)]
+    df = pd.DataFrame(pts, columns=["x", "y", "group"])
+    lab = {blue_name: f"{blue_name}  {blue:,} ({blue / n:.0%})", orange_name: f"{orange_name}  {orange:,} ({orange / n:.0%})"}
+    df["label"] = df["group"].map(lab)
+    sx, sy = alt.Scale(domain=[0, 1], nice=False), alt.Scale(domain=[0.12, 0.88], nice=False)
     ch = alt.Chart(df).encode(
-        x=alt.X("rules_label:N", sort=list(df["rules_label"]), title="rules that could match the record", axis=alt.Axis(labelAngle=0, ticks=False, domain=False)),
-        y=alt.Y("records:Q", title="records", axis=alt.Axis(format="~s", grid=True, gridOpacity=0.25, domain=False, ticks=False, tickCount=4)),
-        color=alt.Color("group:N", scale=alt.Scale(domain=["Candidates", "Skipped"], range=[BLUE, ORANGE]), legend=alt.Legend(title=None, orient="bottom")),
-        tooltip=[alt.Tooltip("rules_label:N", title="Rules that match"), alt.Tooltip("records:Q", title="Records", format=","), alt.Tooltip("group:N", title="Group")])
-    return ch.mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3).properties(height=330, padding={"top": 14, "bottom": 10, "left": 10, "right": 10}, title=alt.TitleParams("How many rules match each record (histogram)", anchor="start", fontSize=13, fontWeight="normal", offset=14))
+        x=alt.X("x:Q", axis=None, scale=sx), y=alt.Y("y:Q", axis=None, scale=sy),
+        color=alt.Color("label:N", scale=alt.Scale(domain=[lab[blue_name], lab[orange_name]], range=[BLUE, ORANGE]), legend=alt.Legend(title=None, orient="bottom", direction="vertical", labelLimit=320, padding=14, rowPadding=6)),
+        tooltip=[alt.Tooltip("label:N", title="Group")])
+    return ch.mark_circle(size=34, opacity=0.9).properties(width=330, height=330, padding={"top": 14, "bottom": 10, "left": 10, "right": 10},
+        title=alt.TitleParams(f"How the records divide (1 dot = about {max(round(n / dots), 1):,} records)", anchor="start", fontSize=13, fontWeight="normal", offset=14)).configure_view(strokeWidth=0)
 
 
 def stage_pie(matched, passed, step_name, passed_label):
@@ -49,15 +59,32 @@ def stage_pie(matched, passed, step_name, passed_label):
         title=alt.TitleParams(f"What {step_name} did with the records (pie chart)", anchor="start", fontSize=13, fontWeight="normal", offset=14))
 
 def group_size_histogram(group_sizes):
-    """A histogram of the groups a step formed: how many groups have 2, 3, 4 ... records."""
+    """Two simple bars: customers found in exactly 2 records, and customers found in 3 or more. The count is written above each bar."""
     if not group_sizes: return None
-    cnt = collections.Counter(min(s, 6) for s in group_sizes)
-    df = pd.DataFrame({"size": list(range(2, 7)), "groups": [cnt.get(k, 0) for k in range(2, 7)]})
-    df["label"] = ["2", "3", "4", "5", "6 or more"]
-    ch = alt.Chart(df).encode(
-        x=alt.X("label:N", sort=list(df["label"]), title="records in the group", axis=alt.Axis(labelAngle=0, ticks=False, domain=False)),
-        y=alt.Y("groups:Q", title="groups", axis=alt.Axis(format="~s", grid=True, gridOpacity=0.25, domain=False, ticks=False, tickCount=4)),
-        tooltip=[alt.Tooltip("label:N", title="Records in the group"), alt.Tooltip("groups:Q", title="Groups", format=",")])
-    return ch.mark_bar(color=BLUE, cornerRadiusTopLeft=3, cornerRadiusTopRight=3).properties(height=330, padding={"top": 14, "bottom": 10, "left": 10, "right": 10},
-        title=alt.TitleParams("How big the groups are (histogram)", anchor="start", fontSize=13, fontWeight="normal", offset=14))
+    two = sum(1 for g in group_sizes if g == 2); more = sum(1 for g in group_sizes if g >= 3)
+    df = pd.DataFrame({"label": ["2 records", "3 or more records"], "customers": [two, more]})
+    df["text"] = [f"{v:,}" for v in df["customers"]]
+    top = max(two, more, 1) * 1.18                                                  # room above the tallest bar for its number
+    base = alt.Chart(df).encode(x=alt.X("label:N", sort=list(df["label"]), title=None, axis=alt.Axis(labelAngle=0, ticks=False, domain=False)))
+    bars = base.mark_bar(color=BLUE, cornerRadiusTopLeft=3, cornerRadiusTopRight=3, size=90).encode(
+        y=alt.Y("customers:Q", title="customers", scale=alt.Scale(domain=[0, top]), axis=alt.Axis(format="~s", grid=True, gridOpacity=0.25, domain=False, ticks=False, tickCount=4)),
+        tooltip=[alt.Tooltip("label:N", title="One customer found in"), alt.Tooltip("customers:Q", title="Customers", format=",")])
+    text = base.mark_text(dy=-8, fontSize=13, color="#bbb").encode(y=alt.Y("customers:Q"), text="text:N")
+    return (bars + text).properties(height=330, padding={"top": 14, "bottom": 10, "left": 10, "right": 10},
+        title=alt.TitleParams("How many times customers repeat", anchor="start", fontSize=13, fontWeight="normal", offset=14))
 
+
+
+def funnel_chart(steps):
+    """A funnel of numbers. steps = [(label, records)] from the biggest to the smallest; each bar is centred, so the shape narrows like a funnel."""
+    df = pd.DataFrame(steps, columns=["label", "records"])
+    top = max(df["records"].max(), 1)
+    df["lo"] = -df["records"] / 2; df["hi"] = df["records"] / 2; df["mid"] = 0.0
+    df["text"] = [f"{v:,}" for v in df["records"]]
+    base = alt.Chart(df).encode(y=alt.Y("label:N", sort=list(df["label"]), title=None, axis=alt.Axis(labelLimit=260, ticks=False, domain=False)))
+    scale = alt.Scale(domain=[-top / 2 * 1.05, top / 2 * 1.05])
+    bars = base.mark_bar(color=BLUE, size=34, cornerRadius=3).encode(x=alt.X("lo:Q", axis=None, scale=scale), x2="hi:Q",
+        tooltip=[alt.Tooltip("label:N", title="Stage"), alt.Tooltip("records:Q", title="Records", format=",")])
+    text = base.mark_text(color="white", fontSize=13, fontWeight="bold").encode(x=alt.X("mid:Q", axis=None, scale=scale), text="text:N")
+    return (bars + text).properties(height=max(60 * len(df), 200), padding={"top": 14, "bottom": 10, "left": 10, "right": 10},
+        title=alt.TitleParams("How the records moved from Step 1 to Step 4 (funnel)", anchor="start", fontSize=13, fontWeight="normal", offset=14))

@@ -5,6 +5,8 @@ import streamlit as st
 import ai, charts, dpf, engine, rulesfile, sheet_ui, viewer
 
 st.header("Step 1: Lossless Candidate Pruning")
+import refresh
+refresh.button(1)
 st.write("Records that no approved rule can match with any other record skip the next steps. "
          "No match under your rules is lost. This does not prove a person is unique.")
 
@@ -27,7 +29,6 @@ src = st.session_state.get("src")
 if not src: st.stop()
 name, data = src
 cols, rows = load(name, data)
-st.success(f"{name}: {len(rows):,} records")
 
 def start_over():                                          # no rules until the user adds them
     st.session_state.update(roles={"email": [], "phone": [], "name": []}, custom=[], namew=[], result=None, dismissed=set())
@@ -73,9 +74,10 @@ if items:
     use_ai = st.checkbox("Read the sentences with AI", key="rules_ai", help="Understands free wording. Only column names, your sentences and masked value shapes are sent.") if ai.available() else False
     try: interp = ai.interpret(items, engine.profile(cols, rows), rulesfile.ACTIONS) if use_ai else rulesfile.interpret_keywords(items)
     except RuntimeError as e: st.error(str(e)); interp = rulesfile.interpret_keywords(items)
-    sig = (name, src_key, repr(items), repr(srows), use_ai)
+    combine = st.radio("A record becomes a candidate when", rulesfile.COMBINE, horizontal=True, key="combine1", help="Any one: one rule is enough. All together: every rule must match at once.")
+    sig = (name, src_key, repr(items), repr(srows), use_ai, combine)
     if st.session_state.get("rules_sig") != sig:                       # the rules apply by themselves when the SME's sheet changes
-        p_ = rulesfile.build(interp, srows, cols, read_err)
+        p_ = rulesfile.build(interp, srows, cols, read_err, combine)
         roles.update(p_["roles"]); custom[:] = p_["custom"]; namew[:] = p_["namew"]
         st.session_state.update(rules_sig=sig, rules_id=sig, rules_parsed=p_, rules_err=p_["errors"], cap_v=p_["settings"]["cap"], generic_v=p_["settings"]["generic"], result=None)
     for i in interp:
@@ -121,7 +123,7 @@ if st.session_state.get("result"):
     kp = lambda: engine.to_xlsx(cols, rows, kept, lambda i: ", ".join(r["res"][i]), summary, r["yellow"], engine.YEL)
     g1, g2 = st.columns(2)                                            # a pie chart and a histogram side by side
     g1.altair_chart(charts.pie_chart(len(kept), len(removed)), width="stretch")
-    g2.altair_chart(charts.histogram_chart(r["res"], N), width="stretch")
+    g2.altair_chart(charts.dot_chart(len(kept), len(removed), "Candidates", "Skipped"), width="content")
     b1, b2, b3, b4 = st.columns(4)                                    # view and download in one compact row
     viewer.view_button("View skipped", "step1_removed_no_possible_match", b1)
     viewer.view_button("View candidates", "step1_kept_possible_match", b2)
