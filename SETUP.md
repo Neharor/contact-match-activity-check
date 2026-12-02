@@ -26,6 +26,7 @@ Open **Terminal > New Terminal** in VS Code and run:
 Mac:
 
 ```
+cd contact-match-activity-check
 python3 -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
