@@ -36,6 +36,7 @@ streamlit run app.py
 Windows:
 
 ```
+cd contact-match-activity-check
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
