@@ -320,7 +320,7 @@ def write_setting(key, value):
 
 # ---------- Step 2: the SME's own sheet of exact-match rules ('deterministic' sheet in the same workbook) ----------
 DET_SHEET = "deterministic"
-PROB_COLS_SHEET, FUZZY_COLS_SHEET = "probabilistic_columns", "fuzzy_columns"
+PROB_COLS_SHEET, FUZZY_COLS_SHEET, ACTIVE_SHEET = "probabilistic_columns", "fuzzy_columns", "active_state"
 def _det_ws(wb, create=False, sheet=None):
     sheet = sheet or DET_SHEET
     if sheet in wb.sheetnames: return wb[sheet]

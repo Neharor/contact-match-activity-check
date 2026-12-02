@@ -189,9 +189,8 @@ def stage_page(n):
     me = [i for i in f.ids if f.stage_of.get(i) == stage]
     sz_ = f.sizes(); gsz = {}
     for i in me: gsz[f.find(i)] = sz_[i]                              # the size of every group this step formed
-    g1, g2 = st.columns(2)                                            # a pie chart and a histogram, like Step 1
-    g1.altair_chart(charts.stage_pie(matched, len(left), name, "Passed on" if n < 4 else "Unmatched"), width="stretch")
-    g2.altair_chart(charts.dot_chart(matched, len(left), "Matched", "Passed on" if n < 4 else "Unmatched"), width="content")
+    _, mid, _ = st.columns([1, 2, 1])                                 # one pie chart, in the middle, like Step 1
+    mid.altair_chart(charts.stage_pie(matched, len(left), name, "Passed on" if n < 4 else "Unmatched"), width="stretch")
     summary = [("Step", f"{n}: {stage}"), ("Records in", n_in), ("Matched", matched), ("Passed on" if n < 4 else "Unmatched", len(left)), ("Pairs in review list", len(f.review))]
     fkey = (n, id(f), f.done, len(f.review))
     if st.session_state.get(f"files{n}_for") != fkey:                                    # only the small CSV files for View are written now; the Excel files are built when a Download button is clicked

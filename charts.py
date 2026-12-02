@@ -88,3 +88,30 @@ def funnel_chart(steps):
     text = base.mark_text(color="white", fontSize=13, fontWeight="bold").encode(x=alt.X("mid:Q", axis=None, scale=scale), text="text:N")
     return (bars + text).properties(height=max(60 * len(df), 200), padding={"top": 14, "bottom": 10, "left": 10, "right": 10},
         title=alt.TitleParams("How the records moved from Step 1 to Step 4 (funnel)", anchor="start", fontSize=13, fontWeight="normal", offset=14))
+
+
+STATE_COLORS = {"Active": "#257de0", "Likely Active": "#7fb5ee", "Unknown": "#9aa3b2", "Likely Stale": "#f47230"}
+
+def state_pie(counts):
+    """A pie chart of the four active states, with counts and shares in the legend."""
+    tot = max(sum(counts.values()), 1)
+    df = pd.DataFrame({"name": list(counts), "people": list(counts.values())})
+    df["label"] = [f"{n}  {v:,} ({v / tot:.0%})" for n, v in zip(df["name"], df["people"])]
+    ch = alt.Chart(df).encode(theta=alt.Theta("people:Q", stack=True),
+        color=alt.Color("label:N", scale=alt.Scale(domain=list(df["label"]), range=[STATE_COLORS[n] for n in df["name"]]), legend=alt.Legend(title=None, orient="bottom", direction="vertical", labelLimit=320, padding=14, rowPadding=6)),
+        tooltip=[alt.Tooltip("name:N", title="State"), alt.Tooltip("people:Q", title="People", format=",")])
+    return ch.mark_arc(outerRadius=105).properties(height=330, padding={"top": 14, "bottom": 10, "left": 10, "right": 10},
+        title=alt.TitleParams("How the people split (pie chart)", anchor="start", fontSize=13, fontWeight="normal", offset=14))
+
+def state_bars(counts):
+    """Four upright bars, one per state, the count written above each."""
+    df = pd.DataFrame({"state": list(counts), "people": list(counts.values())}); df["text"] = [f"{v:,}" for v in df["people"]]
+    top = max(df["people"].max(), 1) * 1.18
+    base = alt.Chart(df).encode(x=alt.X("state:N", sort=list(counts), title=None, axis=alt.Axis(labelAngle=0, labelLimit=110, ticks=False, domain=False)))
+    bars = base.mark_bar(cornerRadiusTopLeft=3, cornerRadiusTopRight=3, size=55).encode(
+        y=alt.Y("people:Q", title="people", scale=alt.Scale(domain=[0, top]), axis=alt.Axis(format="~s", grid=True, gridOpacity=0.25, domain=False, ticks=False, tickCount=4)),
+        color=alt.Color("state:N", scale=alt.Scale(domain=list(STATE_COLORS), range=list(STATE_COLORS.values())), legend=None),
+        tooltip=[alt.Tooltip("state:N", title="State"), alt.Tooltip("people:Q", title="People", format=",")])
+    text = base.mark_text(dy=-8, fontSize=13, color="#bbb").encode(y=alt.Y("people:Q"), text="text:N")
+    return (bars + text).properties(height=330, padding={"top": 14, "bottom": 10, "left": 10, "right": 10},
+        title=alt.TitleParams("People in each state (histogram)", anchor="start", fontSize=13, fontWeight="normal", offset=14))

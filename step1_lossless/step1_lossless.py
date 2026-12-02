@@ -121,9 +121,8 @@ if st.session_state.get("result"):
     # the Excel files are built only when you click Download (they take several seconds on 100,000 records)
     rm = lambda: engine.to_xlsx(cols, rows, removed, lambda i: "no approved rule can match this record", summary, r["pink"], engine.PINK)
     kp = lambda: engine.to_xlsx(cols, rows, kept, lambda i: ", ".join(r["res"][i]), summary, r["yellow"], engine.YEL)
-    g1, g2 = st.columns(2)                                            # a pie chart and a histogram side by side
-    g1.altair_chart(charts.pie_chart(len(kept), len(removed)), width="stretch")
-    g2.altair_chart(charts.dot_chart(len(kept), len(removed), "Candidates", "Skipped"), width="content")
+    _, mid, _ = st.columns([1, 2, 1])                                 # one pie chart, in the middle
+    mid.altair_chart(charts.pie_chart(len(kept), len(removed)), width="stretch")
     b1, b2, b3, b4 = st.columns(4)                                    # view and download in one compact row
     viewer.view_button("View skipped", "step1_removed_no_possible_match", b1)
     viewer.view_button("View candidates", "step1_kept_possible_match", b2)
